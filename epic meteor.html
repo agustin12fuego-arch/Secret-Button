@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Nave Pro: Ultra HD Edition</title>
+    <style>
+        body { margin: 0; background: #020205; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; overflow: hidden; color: #fff; font-family: 'Segoe UI', sans-serif; }
+        #wrapper { position: relative; border: 4px solid #1a1a2e; box-shadow: 0 0 50px #0f3460; transition: transform 0.5s; }
+        canvas { background: radial-gradient(circle, #1b2735 0%, #050608 100%); cursor: none; }
+        #ui { position: absolute; top: 15px; left: 15px; pointer-events: none; font-weight: 900; letter-spacing: 1px; text-shadow: 2px 2px #000; }
+        #timer-display { position: absolute; top: 15px; right: 20px; font-size: 26px; color: #00f2fe; text-shadow: 0 0 10px #00f2fe; font-family: 'Courier New', monospace; }
+        #troll-msg { position: absolute; width: 100%; text-align: center; top: 40%; font-size: 40px; color: #ff0; text-shadow: 0 0 20px #f00; display: none; pointer-events: none; z-index: 20; font-weight: 900; }
+        #progress-container { position: absolute; right: -15px; top: 0; width: 10px; height: 100%; background: #0a0a0a; border: 1px solid #1a1a2e; }
+        #progress-bar { width: 100%; height: 0%; background: linear-gradient(to top, #00f2fe, #4facfe); box-shadow: 0 0 15px #00f2fe; transition: height 0.3s; }
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 100; backdrop-filter: blur(8px); }
+        .btn-main { background: #4facfe; color: #000; padding: 15px 45px; border: none; font-size: 22px; cursor: pointer; font-weight: bold; border-radius: 50px; box-shadow: 0 0 20px #4facfe; text-transform: uppercase; }
+        .lvl-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 25px; }
+        .lvl-btn { background: #16213e; color: #fff; border: 1px solid #4facfe; padding: 10px; cursor: pointer; border-radius: 5px; font-weight: bold; }
+        .lvl-btn:hover { background: #4facfe; color: #000; }
+    </style>
+</head>
+<body>
+    <div id="wrapper">
+        <div id="ui">NIVEL: <span id="lvl" style="color: #4facfe;">1</span> | <span id="type-name" style="color: #ffcc00;">ESTÁNDAR</span></div>
+        <div id="timer-display">00s</div>
+        <div id="troll-msg">¡TROLLEADO!</div>
+        <div id="progress-container"><div id="progress-bar"></div></div>
+        
+        <div id="win-screen" class="overlay">
+            <h1 style="color: #00ffcc; font-size: 40px;">¡SOBREVIVISTE!</h1>
+            <button class="btn-main" onclick="nextLevel()">CONTINUAR</button>
+            <div class="lvl-grid" id="level-list-win"></div>
+        </div>
+
+        <div id="death-screen" class="overlay">
+            <h1 style="color: #ff4b2b; font-size: 40px;">ANIQUILADO</h1>
+            <button class="btn-main" style="background: #ff4b2b; box-shadow: 0 0 20px #ff4b2b;" onclick="retryLevel()">REINTENTAR</button>
+            <div class="lvl-grid" id="level-list-death"></div>
+        </div>
+
+        <canvas id="game" width="450" height="600"></canvas>
+    </div>
+
+<script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const wrapper = document.getElementById("wrapper");
+    const trollMsg = document.getElementById("troll-msg");
+    const progressBar = document.getElementById("progress-bar");
+    
+    let player = { x: 200, y: 500, w: 45, h: 45, baseW: 45 };
+    let obstacles = [], bullets = [], powerups = [];
+    let level = 1, maxLevel = 1, isPaused = false;
+    let companionActive = false, lastCompShot = 0;
+    let activePower = { type: "", timer: 0 };
+    let levelTimer = 0, levelDuration = 30;
+    let currentTroll = "";
+    let stars = Array.from({length: 50}, () => ({x: Math.random()*450, y: Math.random()*600, s: Math.random()*2, o: Math.random()}));
+
+    function initLevel(n) {
+        level = n; obstacles = []; bullets = []; powerups = [];
+        isPaused = false; companionActive = false; activePower = { type: "", timer: 0 };
+        player.w = player.baseW; player.h = player.baseW;
+        wrapper.style.transform = "rotate(0deg)";
+        wrapper.style.filter = "none";
+        trollMsg.style.display = "none";
+        currentTroll = "";
+
+        if (level === 1) {
+            levelDuration = 30;
+            document.getElementById("type-name").innerText = "SÓLO METEOROS";
+        } else if (level % 25 === 0) {
+            levelDuration = 45;
+            document.getElementById("type-name").innerText = "JEFE FINAL";
+        } else if (level % 5 === 0) {
+            levelDuration = 25;
+            document.getElementById("type-name").innerText = "¡NIVEL DE BROMA!";
+            setupTroll();
+        } else {
+            levelDuration = 30;
+            document.getElementById("type-name").innerText = "ESTÁNDAR";
+        }
+
+        levelTimer = levelDuration * 60;
+        document.querySelectorAll('.overlay').forEach(el => el.style.display = "none");
+        document.getElementById("lvl").innerText = level;
+        updateLevelGrids();
+    }
+
+    function setupTroll() {
+        const trolls = ["BORRACHO", "INVERTIDO", "NIEBLA", "LLUVIA"];
+        currentTroll = trolls[Math.floor(Math.random() * trolls.length)];
+        trollMsg.innerText = "¡TROLLEO: " + currentTroll + "!";
+        trollMsg.style.display = "block";
+        setTimeout(() => trollMsg.style.display = "none", 3000);
+        if(currentTroll === "NIEBLA") wrapper.style.filter = "contrast(1.5)";
+    }
+
+    function drawShip(x, y, w, h, isComp = false) {
+        ctx.save();
+        // Propulsor Neón
+        let flicker = Math.random() * 12;
+        let gradFire = ctx.createLinearGradient(x, y+h, x, y+h+15+flicker);
+        gradFire.addColorStop(0, isComp ? "#00f2fe" : "#ff4b2b");
+        gradFire.addColorStop(1, "transparent");
+        ctx.fillStyle = gradFire;
+        ctx.fillRect(x + w*0.3, y + h*0.8, w*0.4, 15+flicker);
+
+        // Cuerpo con Reflejo Metálico
+        let shipGrad = ctx.createLinearGradient(x, y, x + w, y);
+        shipGrad.addColorStop(0, "#1a1a2e"); shipGrad.addColorStop(0.5, "#4facfe"); shipGrad.addColorStop(1, "#1a1a2e");
+        ctx.fillStyle = shipGrad;
+        ctx.beginPath();
+        ctx.moveTo(x + w/2, y); ctx.lineTo(x, y + h); ctx.lineTo(x + w, y + h);
+        ctx.closePath(); ctx.fill();
+
+        // Cabina Brillante
+        ctx.fillStyle = "#fff"; ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.arc(x + w/2, y + h*0.5, w*0.12, 0, 7); ctx.fill();
+        ctx.restore();
+    }
+
+    function drawEnemy(obs) {
+        ctx.save();
+        let centerX = obs.x + obs.s/2;
+        let centerY = obs.y + obs.s/2;
+        
+        let grad = ctx.createRadialGradient(centerX - obs.s/4, centerY - obs.s/4, 2, centerX, centerY, obs.s/2);
+        
+        if(obs.isBoss) {
+            grad.addColorStop(0, "#ff00cc"); grad.addColorStop(1, "#330033");
+            ctx.shadowBlur = 20; ctx.shadowColor = "#ff00cc";
+        } else if (obs.isAlien) {
+            grad.addColorStop(0, "#00ffcc"); grad.addColorStop(1, "#004422");
+            ctx.shadowBlur = 15; ctx.shadowColor = "#00ff00";
+        } else {
+            grad.addColorStop(0, "#95a5a6"); grad.addColorStop(1, "#2c3e50");
+        }
+        
+        ctx.fillStyle = grad;
+        ctx.beginPath(); 
+        ctx.arc(centerX, centerY, obs.s/2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cráteres HD
+        if(!obs.isAlien && !obs.isBoss) {
+            ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath();
+            ctx.arc(centerX + obs.s*0.2, centerY - obs.s*0.1, obs.s*0.1, 0, 7); ctx.fill();
+            ctx.beginPath(); ctx.arc(centerX - obs.s*0.2, centerY + obs.s*0.2, obs.s*0.08, 0, 7); ctx.fill();
+        }
+
+        if (obs.maxHp > 1) {
+            ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(obs.x, obs.y - 12, obs.s, 6);
+            ctx.fillStyle = "#00ffcc"; ctx.fillRect(obs.x, obs.y - 12, (obs.hp/obs.maxHp)*obs.s, 6);
+        }
+        ctx.restore();
+    }
+
+    function drawPowerUp(p) {
+        ctx.save();
+        ctx.shadowBlur = 20; ctx.shadowColor = "#ff0";
+        ctx.fillStyle = "#ff0";
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.s, p.s, 5);
+        ctx.fill();
+        ctx.fillStyle = "#000"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center";
+        ctx.fillText("P", p.x + p.s/2, p.y + p.s/1.3);
+        ctx.restore();
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
+        if (isPaused) return;
+        let rect = canvas.getBoundingClientRect();
+        let tx = (e.clientX - rect.left) - player.w/2;
+        let ty = (e.clientY - rect.top) - player.h/2;
+        if (currentTroll === "INVERTIDO") {
+            player.x = canvas.width - tx - player.w;
+            player.y = canvas.height - ty - player.h;
+        } else { player.x = tx; player.y = ty; }
+    });
+
+    canvas.addEventListener("mousedown", () => {
+        if (isPaused) return;
+        let isMega = activePower.type === "MEGA";
+        bullets.push({x: player.x+player.w/2-(isMega?75:3), y: player.y, w: isMega?150:6, h: 30, c: isMega?"#00f2fe":"#f0f"});
+    });
+
+    function update() {
+        if (isPaused) return;
+
+        levelTimer--;
+        document.getElementById("timer-display").innerText = Math.ceil(levelTimer/60) + "s";
+        progressBar.style.height = (100 - (levelTimer / (levelDuration * 60)) * 100) + "%";
+
+        if (levelTimer <= 0) {
+            isPaused = true;
+            if (level === maxLevel) maxLevel++;
+            document.getElementById("win-screen").style.display = "flex";
+            return;
+        }
+
+        if (currentTroll === "BORRACHO") {
+            wrapper.style.transform = `rotate(${Math.sin(Date.now()/400) * 8}deg) scale(1.05)`;
+        }
+
+        stars.forEach(s => { s.y += (s.s + 1); if(s.y > 600) s.y = 0; });
+
+        let spawnRate = (currentTroll === "LLUVIA") ? 0.18 : 0.07;
+        if (Math.random() < spawnRate) {
+            let isBoss = (level % 25 === 0 && obstacles.filter(o => o.isBoss).length === 0);
+            let isAlien = (level >= 3 && Math.random() < 0.35 && !isBoss && level !== 1);
+            let hp = isBoss ? 70 : (isAlien ? 2 : 1);
+            obstacles.push({
+                x: Math.random()*400, y: -120, s: isBoss?180:(isAlien?45:35), 
+                hp: hp, maxHp: hp, isBoss: isBoss, isAlien: isAlien,
+                spd: isBoss?0.6:(activePower.type==="SLOW"?1.2:2.8 + level*0.08)
+            });
+        }
+
+        if (Math.random() < (currentTroll === "LLUVIA" ? 0.06 : 0.006)) {
+            powerups.push({x: Math.random()*400, y: -30, s: 35, type: ["BIG","SMALL","SLOW","MEGA","COMPANION"][Math.floor(Math.random()*5)]});
+        }
+
+        if (companionActive && Date.now() - lastCompShot > 333) {
+            bullets.push({x: player.x + player.w + 10, y: player.y + 10, w: 5, h: 12, c: "#0ff"});
+            lastCompShot = Date.now();
+        }
+
+        bullets.forEach((b, bi) => {
+            b.y -= 18;
+            obstacles.forEach((obs, oi) => {
+                if (b.x < obs.x+obs.s && b.x+b.w > obs.x && b.y < obs.y+obs.s && b.y+b.h > obs.y) {
+                    obs.hp--; if(activePower.type !== "MEGA") bullets.splice(bi, 1);
+                    if (obs.hp <= 0) obstacles.splice(oi, 1);
+                }
+            });
+        });
+
+        obstacles.forEach((obs, i) => {
+            obs.y += obs.spd;
+            if (player.x+10 < obs.x+obs.s && player.x+player.w-10 > obs.x && player.y+10 < obs.y+obs.s && player.y+player.h-10 > obs.y) {
+                isPaused = true; document.getElementById("death-screen").style.display = "flex";
+            }
+            if (obs.y > 650) obstacles.splice(i, 1);
+        });
+
+        powerups.forEach((p, pi) => {
+            p.y += 3;
+            if (player.x < p.x+p.s && player.x+player.w > p.x && player.y < p.y+p.s && player.y+player.h > p.y) {
+                if(p.type === "COMPANION") companionActive = true;
+                else {
+                    activePower = { type: p.type, timer: 12 * 60 };
+                    player.w = p.type === "BIG" ? 90 : (p.type === "SMALL" ? 22 : 45); player.h = player.w;
+                }
+                powerups.splice(pi, 1);
+            }
+        });
+
+        if(activePower.timer > 0) {
+            activePower.timer--;
+            if(activePower.timer === 0) { player.w = player.baseW; player.h = player.baseW; activePower.type = ""; }
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, 450, 600);
+        
+        // Estrellas con Brillo
+        stars.forEach(s => {
+            ctx.fillStyle = `rgba(255,255,255,${s.o})`;
+            ctx.fillRect(s.x, s.y, s.s, s.s);
+        });
+
+        bullets.forEach(b => {
+            ctx.save(); ctx.shadowBlur = 15; ctx.shadowColor = b.c;
+            ctx.fillStyle = b.c; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.restore();
+        });
+
+        obstacles.forEach(drawEnemy);
+        powerups.forEach(drawPowerUp);
+
+        if(companionActive) drawShip(player.x + player.w + 8, player.y + 12, 22, 22, true);
+        drawShip(player.x, player.y, player.w, player.h);
+
+        // Capa Niebla
+        if (currentTroll === "NIEBLA") {
+            let grad = ctx.createRadialGradient(player.x+player.w/2, player.y+player.h/2, 60, player.x+player.w/2, player.y+player.h/2, 250);
+            grad.addColorStop(0, "transparent"); grad.addColorStop(1, "black");
+            ctx.fillStyle = grad; ctx.fillRect(0,0,450,600);
+        }
+
+        update(); requestAnimationFrame(draw);
+    }
+
+    function updateLevelGrids() {
+        [document.getElementById("level-list-win"), document.getElementById("level-list-death")].forEach(grid => {
+            grid.innerHTML = "";
+            for(let i=1; i<=maxLevel; i++) {
+                let btn = document.createElement("button"); btn.className = "lvl-btn"; btn.innerText = i;
+                btn.onclick = () => initLevel(i); grid.appendChild(btn);
+            }
+        });
+    }
+
+    function nextLevel() { initLevel(level + 1); }
+    function retryLevel() { initLevel(level); }
+
+    initLevel(1); draw();
+</script>
+</body>
+</html>
